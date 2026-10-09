@@ -6,6 +6,7 @@
 #include <rime/candidate.h>
 #include <rime/context.h>
 #include <rime/dict/dictionary.h>
+#include <rime/dict/prism.h>
 #include <rime/dict/reverse_lookup_dictionary.h>
 #include <rime/gear/translator_commons.h>
 #include <rime/menu.h>
@@ -25,6 +26,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <unistd.h>  // for usleep
@@ -285,13 +287,54 @@ public:
         return segment.menu ? segment.menu->GetCandidateAt(absolute_index) : nullptr;
     }
 
+    bool hasProtectedPinyinPath(const std::string& input) const {
+        auto session = rime::Service::instance().GetSession(
+            static_cast<rime::SessionId>(session_id_));
+        auto* component = rime::Dictionary::Require("dictionary");
+        if (!session || !session->schema() || !component) return true;
+        std::unique_ptr<rime::Dictionary> dictionary(component->Create(
+            rime::Ticket(session->schema(), "reverse_lookup")));
+        // A missing Pinyin resource must not turn unfinished input into a commit.
+        if (!dictionary || !dictionary->Load() || !dictionary->prism()) return true;
+        auto& prism = *dictionary->prism();
+        auto is_full_spelling = [&prism](const rime::Prism::Match& match) {
+            for (auto spelling = prism.QuerySpelling(match.value);
+                 !spelling.exhausted(); spelling.Next()) {
+                auto properties = spelling.properties();
+                if (properties.type <= rime::kFuzzySpelling && !properties.is_correction)
+                    return true;
+            }
+            return false;
+        };
+
+        // Only full/fuzzy syllables advance a boundary. Abbreviations would make
+        // almost every Wubi code look like Pinyin; allow only a final partial syllable.
+        std::vector<bool> boundaries(input.size() + 1, false);
+        boundaries[0] = true;
+        for (size_t start = 0; start < input.size(); ++start) {
+            if (!boundaries[start]) continue;
+            const std::string_view suffix(input.data() + start, input.size() - start);
+            std::vector<rime::Prism::Match> matches;
+            prism.CommonPrefixSearch(suffix, &matches);
+            for (const auto& match : matches) {
+                if (match.length > 0 && is_full_spelling(match))
+                    boundaries[start + match.length] = true;
+            }
+            if (boundaries.back()) return true;
+            prism.ExpandSearch(suffix, &matches, 0);
+            if (std::any_of(matches.begin(), matches.end(), is_full_spelling)) return true;
+        }
+        return false;
+    }
+
     void maybeCommitWubiBeforeFifthKey(int keycode, int mask) {
         if (!isWubiPinyinSchema() || !isUnmodifiedAsciiLetter(keycode, mask)) return;
         auto* context = currentContext();
         if (!context || context->caret_pos() != context->input().size() ||
             !isFourLetterInput(context->input()) || context->composition().empty()) return;
         auto first = context->composition().back().GetCandidateAt(0);
-        if (!isExactWubiCandidate(first)) return;
+        if (!isExactWubiCandidate(first) ||
+            hasProtectedPinyinPath(context->input() + static_cast<char>(keycode))) return;
         context->Select(0);
         context->Commit();
     }
@@ -316,7 +359,8 @@ public:
                 if (++exact_count == 2) return;
             }
         }
-        if (exact_count == 1 && context->Select(exact_index)) {
+        if (exact_count == 1 && !hasProtectedPinyinPath(context->input()) &&
+            context->Select(exact_index)) {
             context->Commit();
         }
     }
