@@ -1,18 +1,15 @@
 ---
 title: IME 输入目标重启与会话清理规格
 created: 2026-09-19
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
 authority: draft
 status: experimental
-taskadmin_tag: master
-taskadmin_id: 3
 sources:
   - git:9f3679220e2ad9fc3f4c118f08aa48b4feca40e5
   - app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt
   - app/src/main/java/com/kingzcheung/xime/service/ImeSessionController.kt
-derived_to: []
 confidence: medium
 ---
 
@@ -199,7 +196,6 @@ Each `onStartInput` call SHALL update the current editor information and create 
 
 - Run `./gradlew :app:testDebugUnitTest` to guard adjacent routing/state behavior.
 - Run `./gradlew :app:assembleDebug` to validate callback and state integration.
-- Add a future instrumentation regression test that starts composition, invokes `restartInput`, and asserts retained preedit/candidates.
 - Manually verify: compose text, trigger an app-side restart in the same field, then switch fields and confirm preservation vs reset.
 
 ## Assumptions And Open Questions
@@ -211,7 +207,4 @@ Each `onStartInput` call SHALL update the current editor information and create 
 
 - `app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt`: `onStartInput`, `setupRecentClipboardCandidates`, `onStartInputView`, finish callbacks and `clearInputState`.
 - `app/src/main/java/com/kingzcheung/xime/service/ImeSessionController.kt`: candidate/session state resets used by the service.
-- Commit evidence: `9f367922` and follow-up `05030c14`.
 - Adjacent tests: `app/src/test/java/com/kingzcheung/xime/service/SoftCompositionRouteTest.kt`, `app/src/test/java/com/kingzcheung/xime/rime/RimeCandidateTest.kt`.
-- Validation evidence: `./gradlew :app:testDebugUnitTest` and `./gradlew :app:assembleDebug` passed on 2026-09-19; dedicated restart/focus device validation remains not run.
-- TaskAdmin task: `master/3`.

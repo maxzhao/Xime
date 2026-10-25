@@ -1,27 +1,22 @@
 # Specifications
 
-Purpose: route to verified behavior specifications and spec-driven change artifacts.
+Purpose: route to independently readable behavior contracts. Formal owners contain behavior and material coverage limits; operation tasks/logs own execution evidence.
 
-## Active Specifications
+## Current Owners
 
-- [`arm64-release-build/spec.md`](arm64-release-build/spec.md): draft engineering contract for `targetAbi`, local ARM64 release assembly, artifact discovery, ABI checks and signature verification.
-- [`extension-dictionaries/spec.md`](extension-dictionaries/spec.md): normative contract for weighted Pinyin extensions, unweighted Wubi extensions, base Wubi candidate priority, synchronized regeneration, and deployment rollback.
-- [`extension-dictionary-management/spec.md`](extension-dictionary-management/spec.md): draft contract for the fixed catalog, download conversion, enable/disable/delete operations, serialized deployment and settings UI.
-- [`ime-session-lifecycle/spec.md`](ime-session-lifecycle/spec.md): draft contract for new-target initialization, same-target `restartInput` preservation, recent-clipboard initialization and session cleanup.
-- [`physical-keyboard-input/spec.md`](physical-keyboard-input/spec.md): draft contract for physical-key translation/routing, candidate shortcuts, mode and voice shortcuts, cursor-anchored candidates and transient status.
-- [`voice-input-host-compatibility/spec.md`](voice-input-host-compatibility/spec.md): normative contract for `TYPE_NULL` floating voice preview, raw-only pause/explicit-stop commits, deduplication and terminal-safe text preservation.
-- [`wubi-pinyin-input/spec.md`](wubi-pinyin-input/spec.md): draft behavior contract for `wubi86_pinyin` default mode, source-aware Wubi/Pinyin behavior, candidate annotation and composition editing.
+- [`arm64-release-build/spec.md`](arm64-release-build/spec.md): draft engineering contract for `xime.abi`, local ARM64 assembly, artifact discovery, signature verification and digest reporting; fork publication is a separate rule source.
+- [`extension-dictionaries/spec.md`](extension-dictionaries/spec.md): normative weighted Pinyin/unweighted Wubi aggregation, base candidate priority, synchronized regeneration and deployment rollback contract; real-device collision coverage remains limited.
+- [`extension-dictionary-management/spec.md`](extension-dictionary-management/spec.md): draft catalog/download/enable/disable/delete and settings contract; deployment precedes enabled-ID persistence, and rollback convergence is not guaranteed.
+- [`ime-session-lifecycle/spec.md`](ime-session-lifecycle/spec.md): draft new-target vs same-target restart, clipboard initialization and cleanup contract; dedicated restart/focus device validation remains missing.
+- [`physical-keyboard-input/spec.md`](physical-keyboard-input/spec.md): draft key translation, authoritative routing, candidate/voice shortcuts and compact UI contract; device coverage gaps remain.
+- [`voice-input-host-compatibility/spec.md`](voice-input-host-compatibility/spec.md): normative `TYPE_NULL` floating preview, raw pause/explicit-stop commit, deduplication and terminal-safe text contract; other raw-host compatibility is not individually proven.
+- [`wubi-pinyin-input/spec.md`](wubi-pinyin-input/spec.md): normative first-use/remembered mode, full/fuzzy Pinyin continuation priority over exact-Wubi auto-commit, candidate annotation and composition editing contract.
 
-## Pending Changes
+## Proposed Changes
 
-- [`changes/protect-mixed-pinyin-continuation/proposal.md`](changes/protect-mixed-pinyin-continuation/proposal.md): user-approved Pinyin-path priority over mixed four-/five-key Wubi auto-commit; proposed delta and implementation belong to TaskAdmin `master/5`, pending actual-input validation.
+- [`preserve-hardware-key-events`](changes/preserve-hardware-key-events/proposal.md): English physical-key passthrough and paired event streams implemented with Chinese IME routing retained; ARM64 Debug build and focused existing checks passed. Actual device/host acceptance pending; the existing owner is not yet superseded.
 
-## Retained Change Evidence
+## Maintenance
 
-- [`changes/complete-wubi-pinyin-input/proposal.md`](changes/complete-wubi-pinyin-input/proposal.md): accepted change merged into `wubi-pinyin-input/spec.md`; device/manual validation remains not run, so the stable owner remains draft. Historical `design.md` and `tasks.md` are retained as evidence, not current workflow templates.
-
-## Routing Rules
-
-- Add specifications only through the applicable spec workflow.
-- Summarize scope, status, source-of-truth paths, and validation entrypoints here.
-- Record curation or archival changes in `log.md`.
+- Unvalidated changes remain in their change workspace until implementation and required acceptance converge.
+- Update current owner routing here; record lifecycle/migration history in [`log.md`](log.md), not in formal spec bodies.

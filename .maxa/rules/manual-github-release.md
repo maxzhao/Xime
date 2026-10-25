@@ -14,6 +14,11 @@ aliases: [Xime Release, APK 发布流程, 手动发布]
 
 > **TLDR**: Xime 的手动 Release 必须禁用自动发布路径，使用测试签名一次构建并验证四种 ABI 与 universal 共 5 个 APK；先创建 draft、完整上传并核对资产集合，再公开发布，禁止只发布单一 ABI。
 
+## 规则来源与当前限制
+
+- 本文保留用户指定的 fork 发布流程；它是内容所有者中的规则来源，不是自动加载的 Agent 运行时规则。
+- `.github/workflows/release.yml` 当前仍声明 `v*.*.*` tag 自动发布。本文要求禁止该路径，不代表它已经禁用；执行发布前必须完成下述检查与用户决策。本次知识迁移不修改 workflow 或触发发布。
+
 ## 目的与适用范围
 
 - 适用于 `maxzhao/Xime` 的手动 GitHub Release。

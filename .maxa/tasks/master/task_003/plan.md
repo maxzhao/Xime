@@ -58,6 +58,8 @@
 
 ## Spec References
 
+Historical inputs: 本任务于 2026-09-19 完成。以下 change 路径已于 2026-10-10 由独立提升操作 `master/6` 验证后删除，保留为历史记录，不是当前执行依赖；正式 owner 路径仍有效。原保留工作区的决定仅描述当时状态。
+
 - Change/proposal: `.maxa/specs/changes/complete-wubi-pinyin-input/proposal.md`
 - Delta specs: `.maxa/specs/changes/complete-wubi-pinyin-input/specs/wubi-pinyin-input/spec.md`
 - Stable owners:

@@ -1,8 +1,10 @@
 package com.kingzcheung.xime.service
 
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import com.kingzcheung.xime.R
 import com.kingzcheung.xime.association.AssociationManager
 import com.kingzcheung.xime.keyboard.OverlayRoute
@@ -91,8 +93,21 @@ private const val HARDWARE_STATUS_DURATION_MS = 1_200L
 
 internal class ImeKeyRouter(private val service: XimeInputMethodService) {
 
-    /** 在 key-processing 线程维护：按下被 Rime 消费的修饰键不应再回送目标应用。 */
-    private val consumedModifierKeys = mutableSetOf<Int>()
+    private enum class HardwareRoute { RIME, HOST, VOICE_SPACE, VOICE_TOGGLE }
+
+    private data class HardwarePress(
+        val down: KeyEvent,
+        val connection: InputConnection?,
+        val rimeKeyCode: Int?,
+        var route: HardwareRoute = HardwareRoute.RIME,
+        var observeModifier: Boolean = false,
+        var englishShiftTap: Boolean = false,
+        var candidateShortcut: Boolean = false,
+    )
+
+    // 跟踪表只在主线程访问；epoch 令排队中的旧目标事件失效。
+    private val hardwarePresses = mutableMapOf<Pair<Int, Int>, HardwarePress>()
+    @Volatile private var hardwareEventEpoch = 0L
     private val rightShiftModeChangeTracker = RightShiftModeChangeTracker()
     private var hardwareStatusClearJob: Job? = null
 
@@ -103,10 +118,12 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      */
     private fun sendTransformedResult(
         result: com.kingzcheung.xime.rime.RimeProcessResult,
+        hardwareEpoch: Long? = null,
         afterUpdate: (suspend () -> Unit)? = null,
     ) {
         val transformed = service.candidateTransform.transformFor(result)
         service.uiEventChannel.trySend {
+            if (hardwareEpoch != null && hardwareEpoch != hardwareEventEpoch) return@trySend
             service.sessionController.updateUIWithResult(
                 transformed?.let { result.copy(candidates = it.candidates.toTypedArray()) } ?: result,
                 transformed?.actions ?: emptyList()
@@ -115,156 +132,251 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
     }
 
-    /**
-     * 将实体修饰键事件按顺序交给 Rime。
-     * ascii_composer 通过“按下后短时间内释放，且期间没有其他按键”识别单击 Shift。
-     */
-    internal fun handleHardwareModifierKey(
-        keyCode: Int,
-        mask: Int,
-        isRelease: Boolean,
-        originalEvent: KeyEvent,
-    ) {
-        postRimeJob {
-            val eventMask = mask or if (isRelease) RIME_RELEASE_MASK else 0
-            val dispatch = service.rimeEngine.dispatchKey(keyCode, eventMask)
-            val result = dispatch.result
-            if (result != null) {
-                if (result.committedText.isNotEmpty()) {
-                    withContext(Dispatchers.Main) { service.commitText(result.committedText) }
+    /** 按下、系统连发和真实松开共用一个队列；实体键不再经过软键盘文本路径。 */
+    internal fun handleHardwareKeyEvent(originalEvent: KeyEvent): Boolean {
+        // 回调返回后 Android 可以回收事件；异步队列保留独立副本及全部原始字段。
+        val event = KeyEvent(originalEvent)
+        val mapped = keyCodeToRimeKeyCode(event.keyCode)
+        val text = keyEventToKey(event)
+        if (mapped == null && text == null) {
+            // 未映射键仍应打断英文右 Shift 单击判定，但保留 Android 默认处理。
+            val epoch = hardwareEventEpoch
+            postRimeJob {
+                withContext(Dispatchers.Main) {
+                    if (epoch == hardwareEventEpoch) hardwarePresses.values.forEach { it.englishShiftTap = false }
                 }
-                sendTransformedResult(result)
-                persistChangedOptions(originalEvent)
             }
-            val changedAsciiMode = rightShiftModeChangeTracker.observe(
-                keyCode = keyCode,
-                isRelease = isRelease,
-                isAsciiMode = result?.isAsciiMode,
-            )
-            if (changedAsciiMode != null) {
-                withContext(Dispatchers.Main) { showHardwareModeStatus(changedAsciiMode) }
-            }
-
-            val consumed = if (keyCode == RIME_KEY_SHIFT_R) {
-                // ascii_composer 在 release 时完成副作用但返回 kNoop；右 Shift 仍由 IME 独占。
-                if (isRelease) consumedModifierKeys.remove(keyCode) else consumedModifierKeys.add(keyCode)
-                true
-            } else when (dispatch) {
-                is RimeKeyDispatch.Handled -> {
-                    if (!isRelease) consumedModifierKeys.add(keyCode)
-                    true
-                }
-                is RimeKeyDispatch.Unhandled -> if (isRelease) consumedModifierKeys.remove(keyCode) else false
-                RimeKeyDispatch.Unavailable -> true
-            }
-            // 只有权威 Unhandled 才回送；Unavailable 不得伪装成宿主编辑许可。
-            if (!consumed) {
-                withContext(Dispatchers.Main) { service.forwardHardwareKeyEvent(originalEvent) }
-            }
+            return false
         }
-    }
-
-    /**
-     * 将实体键直接交给 Rime，保留 Ctrl/Alt/Meta/Shift 组合和特殊键语义。
-     * 未被 Rime 消费的特殊键回送编辑器；可打印键仍由既有文本路径兜底。
-     */
-    internal fun handleHardwareRimeKey(
-        keyCode: Int,
-        mask: Int,
-        fallbackKey: String?,
-        originalEvent: KeyEvent,
-        forwardIfUnhandled: Boolean,
-    ) {
+        val mask = androidMetaStateToRimeMask(event.metaState)
+        val rimeKey = if (!hasRimeCommandModifier(mask) && text?.codePointCount(0, text.length) == 1 &&
+            !Character.isISOControl(text.codePointAt(0))
+        ) {
+            text.codePointAt(0)
+        } else mapped
+        val epoch = hardwareEventEpoch
         postRimeJob {
-            val optionShortcut = hardwareOptionShortcut(originalEvent.keyCode, originalEvent.metaState)
-            val optionBefore = optionShortcut?.let { service.rimeEngine.getOption(it.optionName) }
-            when (val dispatch = service.rimeEngine.dispatchKey(keyCode, mask)) {
-                is RimeKeyDispatch.Handled -> {
-                    val result = dispatch.result
-                    if (result.committedText.isNotEmpty()) {
-                        withContext(Dispatchers.Main) { service.commitText(result.committedText) }
+            if (epoch != hardwareEventEpoch) return@postRimeJob
+            val identity = event.deviceId to event.keyCode
+            val isFirstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+            val press = withContext(Dispatchers.Main) {
+                if (epoch != hardwareEventEpoch) return@withContext null
+                if (isFirstDown) {
+                    hardwarePresses.values.forEach { it.englishShiftTap = false }
+                    hardwarePresses.remove(identity)?.let { releaseHostPress(it) }
+                    HardwarePress(event, service.currentInputConnection, rimeKey).also {
+                        hardwarePresses[identity] = it
                     }
-                    sendTransformedResult(result)
-                    persistChangedOptions(originalEvent)
-                    if (optionShortcut != null) {
-                        val optionAfter = service.rimeEngine.getOption(optionShortcut.optionName)
-                        if (optionAfter != optionBefore) {
-                            service.sessionController.persistSchemaOption(
-                                optionShortcut.optionName,
-                                optionAfter,
-                            )
-                            withContext(Dispatchers.Main) {
-                                showHardwareOptionStatus(optionShortcut, optionAfter)
-                            }
+                } else {
+                    hardwarePresses[identity]?.takeIf { it.down.downTime == event.downTime }
+                }
+            } ?: return@postRimeJob
+
+            if (isFirstDown) {
+                val asciiMode = service.rimeEngine.getAsciiModeForInput() ?: return@postRimeJob
+                if (epoch != hardwareEventEpoch) return@postRimeJob
+                if (asciiMode) {
+                    withContext(Dispatchers.Main) {
+                        if (epoch == hardwareEventEpoch) {
+                            press.route = HardwareRoute.HOST
+                            press.englishShiftTap = event.keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT &&
+                                !hasRimeCommandModifier(mask) && hardwarePresses.size == 1
+                            service.forwardHardwareKeyEvent(event, press.connection)
                         }
                     }
+                    return@postRimeJob
                 }
-                is RimeKeyDispatch.Unhandled -> {
-                    if (fallbackKey != null) {
-                        handleKeyPress(fallbackKey, originalEvent.isShiftPressed)
-                    } else if (forwardIfUnhandled) {
+                if (SettingsPreferences.isSttEnabled(service)) {
+                    if (isVoiceToggleShortcut(event.keyCode, event.metaState)) {
                         withContext(Dispatchers.Main) {
-                            service.forwardHardwareKeyPress(originalEvent)
+                            if (epoch == hardwareEventEpoch) {
+                                press.route = HardwareRoute.VOICE_TOGGLE
+                                service.toggleStickyVoiceInput()
+                            }
+                        }
+                        return@postRimeJob
+                    }
+                    if (isUnmodifiedHardwareSpace(event.keyCode, event.metaState)) {
+                        withContext(Dispatchers.Main) {
+                            if (epoch == hardwareEventEpoch) {
+                                press.route = HardwareRoute.VOICE_SPACE
+                                service.beginHardwareSpacePress()
+                            }
+                        }
+                        return@postRimeJob
+                    }
+                }
+                press.observeModifier = keyCodeToRimeModifierKeyCode(event.keyCode) != null
+                press.candidateShortcut = !hasRimeChordModifier(mask) && (
+                    event.keyCode in setOf(KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_APOSTROPHE,
+                        KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_RIGHT_BRACKET) ||
+                        (text?.toIntOrNull() != null && service.candidateState.value.isComposing &&
+                            service.candidateState.value.candidateActions.isNotEmpty())
+                    )
+            }
+
+            val isRelease = event.action == KeyEvent.ACTION_UP
+            when (press.route) {
+                HardwareRoute.HOST -> {
+                    // 中文修饰键即便回退宿主，仍需通知 Rime 其真实释放。
+                    if (press.observeModifier && (isRelease || isFirstDown)) {
+                        dispatchHardwareRimeKey(press, event, epoch)
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (epoch == hardwareEventEpoch) service.forwardHardwareKeyEvent(event, press.connection)
+                    }
+                    // 英文字符不送 Rime，故只在确认是短按而非组合键后派发 Shift 对。
+                    // 500ms 与 librime ascii_composer 的 toggle_duration_limit 一致。
+                    if (isRelease && press.englishShiftTap && !event.isCanceled &&
+                        event.eventTime - press.down.eventTime < 500L &&
+                        service.rimeEngine.getAsciiModeForInput() == true && epoch == hardwareEventEpoch
+                    ) {
+                        dispatchHardwareRimeKey(press, press.down, epoch)
+                        dispatchHardwareRimeKey(press, event, epoch)
+                    }
+                }
+                HardwareRoute.VOICE_TOGGLE -> Unit
+                HardwareRoute.VOICE_SPACE -> if (isRelease) {
+                    val wasVoice = withContext(Dispatchers.Main) {
+                        epoch != hardwareEventEpoch || service.finishHardwareSpacePress()
+                    }
+                    if (!wasVoice && !event.isCanceled) {
+                        if (dispatchHardwareRimeKey(press, press.down, epoch)) {
+                            dispatchHardwareRimeKey(press, event, epoch)
+                        } else withContext(Dispatchers.Main) {
+                            if (epoch == hardwareEventEpoch) {
+                                service.forwardHardwareKeyEvent(press.down, press.connection)
+                                service.forwardHardwareKeyEvent(event, press.connection)
+                            }
                         }
                     }
                 }
-                RimeKeyDispatch.Unavailable -> {
-                    Log.w(XimeInputMethodService.TAG, "Rime unavailable; suppressing host fallback for key=$keyCode")
+                HardwareRoute.RIME -> {
+                    val consumed = if (press.candidateShortcut && !isRelease) {
+                        dispatchHardwareCandidateShortcut(event.keyCode, epoch)
+                    } else if (press.rimeKeyCode != null) {
+                        dispatchHardwareRimeKey(press, event, epoch)
+                    } else false
+                    if (isFirstDown && !consumed) {
+                        withContext(Dispatchers.Main) {
+                            if (epoch == hardwareEventEpoch) {
+                                press.route = HardwareRoute.HOST
+                                service.forwardHardwareKeyEvent(event, press.connection)
+                            }
+                        }
+                    }
                 }
             }
+            if (isRelease) withContext(Dispatchers.Main) {
+                if (epoch == hardwareEventEpoch) hardwarePresses.remove(identity)
+            }
         }
+        return true
     }
 
-    internal fun handleHardwareCandidateShortcut(keyCode: Int, originalEvent: KeyEvent) {
-        postRimeJob {
-            val dispatch = service.rimeEngine.dispatchCandidateShortcut { composition ->
-                when (keyCode) {
-                    KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_APOSTROPHE -> {
-                        val displayIndex = if (keyCode == KeyEvent.KEYCODE_SEMICOLON) 1 else 2
-                        val transformed = service.candidateTransform.transform(
-                            inputText = composition.input,
-                            preedit = composition.preedit,
-                            engineCandidates = composition.candidates.toList(),
-                            asciiMode = composition.isAsciiMode,
-                        )
-                        val transformedRefs = transformed?.candidates?.mapIndexed { index, candidate ->
-                            val action = transformed.actions[index]
-                            val ref = if (action.isPluginCandidate) {
-                                CandidateSelectionRef.DirectCommit(action.commitText)
-                            } else {
-                                CandidateSelectionRef.Engine(action.engineIndex)
-                            }
-                            candidate to ref
-                        }
-                        resolveDisplayedCandidateSelection(
-                            transformed = transformedRefs,
-                            engineCandidates = composition.candidates.toList(),
-                            displayIndex = displayIndex,
-                        )
-                    }
-                    KeyEvent.KEYCODE_LEFT_BRACKET -> if (composition.hasPrevPage) {
-                        RimeCandidateSelection.PageKey(0xff55)
-                    } else RimeCandidateSelection.NoAction
-                    KeyEvent.KEYCODE_RIGHT_BRACKET -> if (composition.hasNextPage) {
-                        RimeCandidateSelection.PageKey(0xff56)
-                    } else RimeCandidateSelection.NoAction
-                    else -> RimeCandidateSelection.NoAction
-                }
-            }
-            when (dispatch) {
-                is RimeCandidateShortcutDispatch.Handled -> {
-                    val committed = dispatch.directCommitText.ifEmpty { dispatch.result.committedText }
-                    if (committed.isNotEmpty()) {
-                        withContext(Dispatchers.Main) { service.commitText(committed) }
-                    }
-                    sendTransformedResult(dispatch.result)
-                }
-                RimeCandidateShortcutDispatch.Unhandled ->
-                    withContext(Dispatchers.Main) { service.forwardHardwareKeyPress(originalEvent) }
-                RimeCandidateShortcutDispatch.Unavailable ->
-                    Log.w(XimeInputMethodService.TAG, "Rime unavailable; suppressing candidate shortcut fallback")
+    /** 在主线程清理；只向按下时捕获的旧连接释放，绝不使用新目标连接。 */
+    internal fun resetHardwareKeys() {
+        hardwareEventEpoch++
+        hardwarePresses.values.forEach { releaseHostPress(it) }
+        hardwarePresses.clear()
+        service.cancelHardwareSpacePress()
+    }
+
+    private fun releaseHostPress(press: HardwarePress) {
+        if (press.route != HardwareRoute.HOST) return
+        val release = KeyEvent.changeAction(
+            KeyEvent.changeTimeRepeat(press.down, SystemClock.uptimeMillis(), 0,
+                press.down.flags or KeyEvent.FLAG_CANCELED),
+            KeyEvent.ACTION_UP,
+        )
+        service.forwardHardwareKeyEvent(release, press.connection)
+    }
+
+    private suspend fun applyHardwareResult(
+        result: com.kingzcheung.xime.rime.RimeProcessResult,
+        epoch: Long,
+    ) {
+        if (epoch != hardwareEventEpoch) return
+        if (result.committedText.isNotEmpty()) withContext(Dispatchers.Main) {
+            if (epoch == hardwareEventEpoch) service.commitText(result.committedText)
+        }
+        sendTransformedResult(result, hardwareEpoch = epoch)
+    }
+
+    /** 返回是否由输入法消费；仅首次按下可据此选择宿主归属。 */
+    private suspend fun dispatchHardwareRimeKey(press: HardwarePress, event: KeyEvent, epoch: Long): Boolean {
+        if (epoch != hardwareEventEpoch) return true
+        val keyCode = press.rimeKeyCode ?: return false
+        val isRelease = event.action == KeyEvent.ACTION_UP
+        val mask = androidMetaStateToRimeMask(event.metaState) or if (isRelease) RIME_RELEASE_MASK else 0
+        val modifier = keyCodeToRimeModifierKeyCode(event.keyCode) != null
+        val optionShortcut = if (isRelease) null else hardwareOptionShortcut(event.keyCode, event.metaState)
+        val optionBefore = optionShortcut?.let { service.rimeEngine.getOption(it.optionName) }
+        val dispatch = service.rimeEngine.dispatchKey(keyCode, mask)
+        val result = dispatch.result
+        if (result != null && (dispatch is RimeKeyDispatch.Handled || modifier)) {
+            applyHardwareResult(result, epoch)
+            if (epoch == hardwareEventEpoch) persistChangedOptions(event)
+        }
+        if (modifier) {
+            val changed = rightShiftModeChangeTracker.observe(keyCode, isRelease, result?.isAsciiMode)
+            if (changed != null) withContext(Dispatchers.Main) {
+                if (epoch == hardwareEventEpoch) showHardwareModeStatus(changed)
             }
         }
+        if (dispatch is RimeKeyDispatch.Handled && optionShortcut != null) {
+            val optionAfter = service.rimeEngine.getOption(optionShortcut.optionName)
+            if (optionAfter != optionBefore && epoch == hardwareEventEpoch) {
+                service.sessionController.persistSchemaOption(optionShortcut.optionName, optionAfter)
+                withContext(Dispatchers.Main) {
+                    if (epoch == hardwareEventEpoch) showHardwareOptionStatus(optionShortcut, optionAfter)
+                }
+            }
+        }
+        return keyCode == RIME_KEY_SHIFT_R || dispatch !is RimeKeyDispatch.Unhandled
+    }
+
+    private suspend fun dispatchHardwareCandidateShortcut(keyCode: Int, epoch: Long): Boolean {
+        if (epoch != hardwareEventEpoch) return true
+        val dispatch = service.rimeEngine.dispatchCandidateShortcut { composition ->
+            when (keyCode) {
+                KeyEvent.KEYCODE_LEFT_BRACKET -> if (composition.hasPrevPage) {
+                    RimeCandidateSelection.PageKey(0xff55)
+                } else RimeCandidateSelection.NoAction
+                KeyEvent.KEYCODE_RIGHT_BRACKET -> if (composition.hasNextPage) {
+                    RimeCandidateSelection.PageKey(0xff56)
+                } else RimeCandidateSelection.NoAction
+                else -> {
+                    val displayIndex = when (keyCode) {
+                        KeyEvent.KEYCODE_SEMICOLON -> 1
+                        KeyEvent.KEYCODE_APOSTROPHE -> 2
+                        else -> ((keyCodeToKey(keyCode, false)?.toIntOrNull() ?: 0) + 9) % 10
+                    }
+                    val transformed = service.candidateTransform.transform(
+                        inputText = composition.input,
+                        preedit = composition.preedit,
+                        engineCandidates = composition.candidates.toList(),
+                        asciiMode = composition.isAsciiMode,
+                    )
+                    val transformedRefs = transformed?.candidates?.mapIndexed { index, candidate ->
+                        val action = transformed.actions[index]
+                        val ref = if (action.isPluginCandidate) {
+                            CandidateSelectionRef.DirectCommit(action.commitText)
+                        } else {
+                            CandidateSelectionRef.Engine(action.engineIndex)
+                        }
+                        candidate to ref
+                    }
+                    resolveDisplayedCandidateSelection(transformedRefs, composition.candidates.toList(), displayIndex)
+                }
+            }
+        }
+        if (dispatch is RimeCandidateShortcutDispatch.Handled) {
+            applyHardwareResult(dispatch.result.copy(
+                committedText = dispatch.directCommitText.ifEmpty { dispatch.result.committedText }
+            ), epoch)
+        }
+        return dispatch !is RimeCandidateShortcutDispatch.Unhandled
     }
 
     private fun showHardwareModeStatus(isAsciiMode: Boolean) {

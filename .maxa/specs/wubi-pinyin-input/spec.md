@@ -1,13 +1,11 @@
 ---
 title: 五笔拼音混输与组合态实体键盘行为规格
 created: 2026-09-14
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
-authority: draft
-status: experimental
-taskadmin_tag: master
-taskadmin_id: 3
+authority: normative
+status: active
 sources:
   - "User requirements agreed in chat on 2026-09-14"
   - "git:d81c4cc33f18dd81768a26eba4ca528c8177e627"
@@ -29,11 +27,10 @@ sources:
   - "app/src/androidTest/java/com/kingzcheung/xime/rime/WubiPinyinNativeIntegrationTest.kt"
   - "app/src/test/java/com/kingzcheung/xime/rime/WubiPinyinSchemaTest.kt"
   - "app/src/test/java/com/kingzcheung/xime/rime/RimeCandidateTest.kt"
-derived_to: []
 confidence: high
 ---
 
-> **TLDR**: `wubi86_pinyin` SHALL open in a configurable default mode, remember later mode changes, preserve unrestricted fuzzy Pinyin, apply four-/five-key auto-commit only to exact Wubi candidates, annotate only Pinyin-origin mixed candidates with their longest full Wubi code, and route composition-editing keys through authoritative Rime state before host-editor fallback.
+> **TLDR**: `wubi86_pinyin` SHALL use a configurable first-use mode with later memory, prioritize full/fuzzy Pinyin continuation over exact-Wubi four-/five-key auto-commit, annotate only Pinyin-origin mixed candidates with their longest full Wubi code, and route composition keys through authoritative Rime results before host fallback.
 
 ## Purpose
 
@@ -66,6 +63,7 @@ Govern the observable behavior of Xime's `wubi86_pinyin` mixed-input schema and 
 - **Remembered mode**: the last explicit Chinese/English state selected after first use.
 - **Composition**: authoritative Rime context with non-empty raw input or an active unconfirmed segment; `candidateState` is only a display snapshot.
 - **Exact Wubi candidate**: a candidate produced by the Wubi table path whose current segment consumes exactly four raw Wubi letters and is not a completion, reverse-lookup/Pinyin, punctuation, Lua, association, clipboard, T9, or plugin candidate.
+- **Protected Pinyin path**: the effective mixed-schema Pinyin Prism can cover all input with normal/fuzzy complete syllables, or those syllables followed by one unfinished final syllable prefix. Protection SHALL NOT depend on a dictionary word already appearing as a candidate or use initial-only abbreviations as completed syllables. Abbreviated input and candidate ordering remain unchanged. If protection resources are unavailable, automatic Wubi commit SHALL be suppressed; explicit selection remains available.
 - **Pinyin-origin mixed candidate**: a `wubi86_pinyin` candidate whose genuine Rime source type is `reverse_lookup`.
 - **Full Wubi code**: the longest lowercase alphabetic code associated with the candidate text in dictionary `wubi86`; equal-length ties use dictionary order. Example: `发` has `v`, `ntc`, and `ntcy`, so its full code is `ntcy`.
 - **Host fallback**: forwarding the key to Android's target `InputConnection` only after Rime authoritatively reports that the key was not consumed and no Xime-owned pending state requires handling.
@@ -175,13 +173,11 @@ In `wubi86_pinyin`, every accepted input letter SHALL update the raw/preedit dis
 
 ### Requirement: Exact Four-Key Wubi Auto-Commit
 
-After processing the fourth raw letter, the system SHALL auto-commit only when exactly one exact Wubi candidate exists for that four-letter segment. Pinyin-origin candidates and Wubi completion candidates SHALL NOT count toward the exact-Wubi uniqueness test.
-
-If zero or multiple exact Wubi candidates exist, composition SHALL remain open.
+After processing the fourth raw letter, the system SHALL first check that four-letter input for a protected Pinyin path. If protected, it SHALL retain composition even when one exact Wubi candidate exists. Otherwise, exactly one exact Wubi candidate SHALL commit once and clear composition; zero or multiple exact Wubi candidates SHALL retain it. Pinyin-origin and Wubi completion candidates SHALL NOT count toward exact-Wubi uniqueness.
 
 #### Scenario: Unique exact four-key Wubi candidate commits
 
-- GIVEN the first four raw letters resolve to exactly one exact Wubi candidate
+- GIVEN the first four raw letters have no protected Pinyin path and resolve to exactly one exact Wubi candidate
 - WHEN the fourth letter is processed
 - THEN that Wubi candidate is committed exactly once
 - AND composition becomes empty
@@ -189,19 +185,19 @@ If zero or multiple exact Wubi candidates exist, composition SHALL remain open.
 #### Scenario: Pinyin remains unrestricted
 
 - GIVEN the current raw input is a valid Pinyin path such as `jiang` or `guang`
-- AND there is no qualifying unique exact Wubi candidate at four letters
+- AND its four-letter prefix has a protected Pinyin path
 - WHEN the fifth and later letters are typed
 - THEN the letters continue the same Pinyin composition
 - AND no global four-letter limit truncates the input
 
 ### Requirement: Fifth Key Commits The Current Exact Wubi First Candidate
 
-Before adding a fifth letter to a four-letter segment, the system SHALL inspect the current first candidate. If its genuine source is an exact Wubi candidate consuming the four-letter segment, the system SHALL commit that candidate exactly once and process the fifth letter as the first letter of a new composition. If the first candidate is Pinyin-origin or otherwise not exact Wubi, the fifth letter SHALL continue the existing composition.
+Before appending a fifth letter at the end of a four-letter composition, the system SHALL check the resulting five-letter input for a protected Pinyin path. If protected, all five letters SHALL remain in the same composition even when the current first candidate is exact Wubi. Otherwise, an exact-Wubi first candidate SHALL commit once and the fifth letter SHALL start a new composition; a Pinyin-origin or other non-exact-Wubi first candidate SHALL continue the existing composition. Pure-Wubi schemas remain unchanged.
 
 #### Scenario: Fifth key starts the next Wubi code
 
 - GIVEN four raw letters remain in composition
-- AND the first candidate is an exact Wubi candidate
+- AND the first candidate is exact Wubi and the input plus fifth letter has no protected Pinyin path
 - WHEN the user types a fifth valid letter
 - THEN the first candidate is committed
 - AND the fifth letter is retained as the new composition's first raw letter
@@ -209,10 +205,18 @@ Before adding a fifth letter to a four-letter segment, the system SHALL inspect 
 #### Scenario: Fifth key continues Pinyin
 
 - GIVEN four raw letters remain in composition
-- AND the first candidate is Pinyin-origin
+- AND the input plus fifth letter has a protected Pinyin path, or the first candidate is not exact Wubi
 - WHEN the user types a fifth valid letter
 - THEN no candidate is committed by the Wubi fifth-key rule
 - AND all five letters remain in the same composition
+
+#### Scenario: Full/fuzzy continuation wins without a whole-word candidate
+
+- GIVEN input `fush` → `i` → `jiao`
+- THEN `fu` plus `sh` prefix / complete `shi` protects the fourth/fifth letter from automatic Wubi commit
+- AND all input continues in one composition
+- AND this does not promise a whole-word `俯视角` candidate absent from the dictionary
+- Non-conflicting boundaries: `fcol` commits its unique exact four-code candidate; `wgku` followed by `a` commits its exact-Wubi first candidate and leaves `a` as new input. Arbitrary initial abbreviations SHALL NOT broadly suppress these Wubi rules.
 
 ### Requirement: Fuzzy Pinyin Rules
 
@@ -386,7 +390,7 @@ For every key event, at most one of these effects SHALL occur: Rime composition 
 
 ## Coverage Gaps
 
-- Automated JVM/native integration coverage exists, but the physical-keyboard device matrix and rendered candidate-label checks have not been recorded as human validation.
+- JVM/native integration and human acceptance cover the stated mixed-input behavior; they do not establish exhaustive OEM keyboard/editor compatibility or availability of dictionary-external whole-word candidates.
 - General hardware-key routing and compact candidate/status UI are now owned separately by `.maxa/specs/physical-keyboard-input/spec.md`.
 
 ## Acceptance Criteria
@@ -394,13 +398,13 @@ For every key event, at most one of these effects SHALL occur: Rime composition 
 - Built-in first use of `wubi86_pinyin` starts in English; a user-configured Chinese default works; later sessions restore the last explicit mode.
 - Physical right Shift switches mode and commits existing raw composition exactly once; left Shift does not switch.
 - Physical `Ctrl+.`, `;`, `'`, `[`, and `]` satisfy their specified punctuation/candidate behaviors.
-- Four-key unique exact Wubi input auto-commits; ambiguous/absent exact Wubi does not; five-key behavior follows current first-candidate source.
-- Long Pinyin inputs such as `jiang` and `guang` are not truncated by Wubi rules.
+- Protected full/fuzzy Pinyin paths win at both the fourth and fifth letter regardless of exact-Wubi uniqueness or first-candidate source; `fushijiao`, `jiang` and `guang` are not truncated. Conflict Wubi input remains explicitly selectable with Space or candidate selection.
+- Without protection, `fcol` auto-commits its unique exact Wubi candidate; `wgku` → `a` commits the exact-Wubi first candidate and retains `a`. Zero/multiple exact candidates do not satisfy four-key uniqueness. Initial abbreviations do not count as protected complete syllables; unavailable protection resources suppress automatic commit.
 - All listed fuzzy pairs work in both mixed and standalone Pinyin input.
 - Pinyin-origin `发` in mixed input is displayed as `发(ntcy)` on both candidate surfaces and commits only `发`; pure-Wubi `发` is not decorated.
 - Immediate `letter → Backspace/Enter/Space/navigation` sequences do not depend on UI update timing.
 - Engine unavailable/busy state never falls through to destructive host editing.
-- Relevant automated validation passes; physical-keyboard manual validation remains the gate for promoting this draft to normative authority.
+- Actual application input, composition editing and both candidate surfaces satisfy the observable rules; builds/schema tests are supplementary, not substitutes for interaction evidence.
 
 ## Validation Plan
 
@@ -410,7 +414,7 @@ For every key event, at most one of these effects SHALL occur: Rime composition 
   - run the physical-keyboard acceptance matrix for right Shift, `Ctrl+.`, candidate keys, paging, Backspace, Forward Delete, arrows, Home/End, Page keys, Space, Enter, and Escape;
   - repeat immediate letter-plus-edit-key sequences without waiting for candidate UI refresh;
   - verify normal and compact candidate bars display `发(ntcy)` and commit `发`;
-  - verify `jiang`/`guang` and representative inputs for all fuzzy pairs in both schemas.
+  - verify `fushijiao`, `jiang`/`guang`, explicit conflict selection, `fcol`, `wgku` → `a` and representative inputs for all fuzzy pairs in both schemas.
 
 ## Assumptions And Open Questions
 
@@ -421,14 +425,10 @@ For every key event, at most one of these effects SHALL occur: Rime composition 
 ## Source Trace
 
 - User agreement, 2026-09-14: first-use configurable default English with later memory; extra `n↔l` and `eng↔ong`; mixed/standalone fuzzy Pinyin; source-aware four/five-key Wubi rule; composition key table; Pinyin-origin-only longest-code annotation and `发(ntcy)` example.
-- Commit `d81c4cc33f18dd81768a26eba4ca528c8177e627`: implementation and regression tests for this capability.
 - `app/src/main/assets/rime/wubi86_pinyin.schema.yaml`, `pinyin_simp.schema.yaml`, and `app/src/main/assets/default.custom.yaml`: switches, translators, shared fuzzy algebra and fixed bindings.
 - `app/src/main/java/com/kingzcheung/xime/settings/KeysConfigHelper.kt` and `SettingsPreferences.kt`: merged first-use configuration and persisted option behavior.
 - `app/src/main/java/com/kingzcheung/xime/rime/RimeEngine.kt` and `app/src/main/jni/librime_jni/rime_jni.cc`: tri-state ordered dispatch, candidate source metadata, exact-Wubi source decisions and lookup transport.
 - `app/src/main/jni/librime_jni/wubi_source_order.h`: longest-code and dictionary-order tie behavior.
 - `app/src/main/java/com/kingzcheung/xime/service/ImeKeyRouter.kt`, `ImeSessionController.kt`, `ImeSchemaController.kt` and `XimeInputMethodService.kt`: composition-authoritative routing, default/remembered mode and UI state.
 - Tests: `WubiPinyinInputConfigTest`, `WubiPinyinSchemaTest`, `RimeCandidateTest`, `CandidateShortcutResolverTest`, `CandidateTransformCoordinatorTest`, `SoftCompositionRouteTest`, `DefaultCustomYamlTest`, `app/src/test/cpp/wubi_source_order_test.cc`, and `WubiPinyinNativeIntegrationTest`.
-- Validation evidence: `./gradlew :app:testDebugUnitTest` and `./gradlew :app:assembleDebug` passed on 2026-09-19; device/manual validation remains not run.
 - Related general hardware owner: `.maxa/specs/physical-keyboard-input/spec.md`.
-- Historical change workspace: `.maxa/specs/changes/complete-wubi-pinyin-input/`.
-- TaskAdmin task: `master/3`.

@@ -1,13 +1,11 @@
 ---
 title: 扩展词典目录、下载与启停管理规格
 created: 2026-09-19
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
 authority: draft
 status: experimental
-taskadmin_tag: master
-taskadmin_id: 3
 sources:
   - git:05030c147707b23210805287e9bbc2481e029a7f
   - app/src/main/java/com/kingzcheung/xime/settings/ExtensionDictionaryCatalog.kt
@@ -15,8 +13,6 @@ sources:
   - app/src/main/java/com/kingzcheung/xime/settings/ExtensionDictionaryManager.kt
   - app/src/main/java/com/kingzcheung/xime/viewmodel/ExtensionDictionaryViewModel.kt
   - app/src/main/java/com/kingzcheung/xime/ui/settings/ExtensionDictionaryPanel.kt
-derived_to:
-  - .maxa/specs/extension-dictionaries/spec.md
 confidence: high
 ---
 
@@ -141,13 +137,13 @@ The manager SHALL stream conversion into a temporary file and replace the manage
 
 ### Requirement: Enable Ensures A Current Download
 
-Enabling an entry SHALL first ensure its managed source is current. If the file is missing or stale, Xime SHALL download/convert it before changing the enabled set. The operation SHALL then regenerate active managed dictionaries, persist the new enabled-ID set and deploy Rime.
+Enabling an entry SHALL first ensure its managed source is current. If the file is missing or stale, Xime SHALL download/convert it before changing the enabled set. The operation SHALL then regenerate active managed dictionaries and deploy Rime before persisting the new enabled-ID set, as owned by `.maxa/specs/extension-dictionaries/spec.md`.
 
 #### Scenario: Enable a current download
 
 - GIVEN the selected entry has a current managed source
 - WHEN the user enables it
-- THEN Xime SHALL regenerate active artifacts including that ID, save the enabled set and deploy
+- THEN Xime SHALL regenerate active artifacts including that ID, deploy successfully, and only then save the enabled set
 
 #### Scenario: Enable a missing or stale download
 
@@ -157,7 +153,7 @@ Enabling an entry SHALL first ensure its managed source is current. If the file 
 
 ### Requirement: Disable Regenerates And Deploys Without Deleting Source
 
-Disabling an entry SHALL remove its ID from the enabled set, regenerate active dictionaries from the remaining IDs, persist the new set and deploy Rime. It SHALL retain the downloaded managed source so the entry can be enabled again without re-download while its signature remains current.
+Disabling an entry SHALL regenerate active dictionaries without that ID and deploy Rime before persisting the new enabled set. It SHALL retain the downloaded managed source so the entry can be enabled again without re-download while its signature remains current.
 
 #### Scenario: User disables an active dictionary
 
@@ -167,19 +163,19 @@ Disabling an entry SHALL remove its ID from the enabled set, regenerate active d
 
 ### Requirement: Failed Enable Or Disable Rolls Back Active State
 
-If regeneration, preference persistence or deployment fails during enable/disable, Xime SHALL attempt to regenerate and deploy the previous enabled set, restore the previous preference set, refresh snapshots and return an unsuccessful result. Rollback failure SHALL be included in the returned error rather than hidden.
+If generation or deployment fails during enable/disable, Xime SHALL return an unsuccessful result without persisting the requested set and SHALL attempt to regenerate and redeploy the previous set. Snapshot refresh SHALL expose persisted state. A restoration exception is logged separately; the returned message currently exposes the original failure, not a combined rollback error. A nonthrowing unsuccessful rollback deployment is not verified, so failure SHALL NOT be described as successful state convergence.
 
 #### Scenario: Deployment fails after active files changed
 
 - GIVEN the prior enabled set is known
 - WHEN deployment of the requested set fails
-- THEN Xime SHALL restore files/preferences for the prior set, redeploy that set when possible, and report the requested operation as failed
+- THEN persisted IDs SHALL remain at the prior set, Xime SHALL attempt to restore and redeploy its files, and the requested operation SHALL report failure
 
 #### Scenario: Rollback also fails
 
 - GIVEN the requested operation fails and restoration throws
 - WHEN the result is produced
-- THEN the user-visible error SHALL include both the original failure and rollback failure, and the spec SHALL not claim state convergence
+- THEN the operation SHALL still return the original unsuccessful result, the restoration exception SHALL be logged, and state convergence SHALL remain unverified
 
 ### Requirement: Delete Is Allowed Only While Disabled
 
@@ -269,7 +265,7 @@ Dictionary Settings SHALL show each entry's description, source/license metadata
 
 ## Coverage Gaps
 
-- No automated manager test injects network/filesystem/deployment failures to verify full rollback and message text.
+- No automated manager test injects network/filesystem/deployment failures to verify full rollback and message text. Rollback deployment success is not checked and rollback exceptions are not included in the user-visible result; recovery cannot be treated as proven convergence.
 - No UI test verifies progress, global action disabling, message dismissal or license-link behavior.
 - Remote source availability and license contents are external and were not fetched during this extraction.
 
@@ -289,7 +285,6 @@ Dictionary Settings SHALL show each entry's description, source/license metadata
   - `ExtensionDictionaryConverterTest`
 - Run `./gradlew :app:assembleDebug` to validate manager/ViewModel/Compose integration.
 - Manually test one successful and one failed download, enable, disable, delete, app restart and Rime redeploy.
-- Add future injected-dependency tests for mirror exhaustion, failed replacement, failed deploy and failed rollback.
 
 ## Assumptions And Open Questions
 
@@ -305,6 +300,3 @@ Dictionary Settings SHALL show each entry's description, source/license metadata
 - `app/src/main/java/com/kingzcheung/xime/ui/settings/ExtensionDictionaryPanel.kt` and `DictionarySettingsScreen.kt`: user-visible management actions.
 - Tests: `app/src/test/java/com/kingzcheung/xime/settings/ExtensionDictionaryCatalogTest.kt`, `ExtensionDictionaryConverterTest.kt`.
 - Related normative owner: `.maxa/specs/extension-dictionaries/spec.md`.
-- Commit evidence: `05030c14`, with aggregation follow-up `d3dbe89c` owned by the related normative spec.
-- Validation evidence: `./gradlew :app:testDebugUnitTest` and `./gradlew :app:assembleDebug` passed on 2026-09-19; network/deployment/UI manual validation remains not run.
-- TaskAdmin task: `master/3`.

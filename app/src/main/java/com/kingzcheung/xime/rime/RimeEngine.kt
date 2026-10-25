@@ -617,6 +617,16 @@ class RimeEngine {
         }
     }
 
+    /** 实体输入队列中的权威模式读取；不可用不得被当成中文或英文回退许可。 */
+    internal fun getAsciiModeForInput(): Boolean? {
+        if (!isInitialized) return null
+        return locked {
+            if (nativeIsMaintaining()) return@locked null
+            if (!nativeHasSession() && !nativeCreateSession()) return@locked null
+            nativeIsAsciiMode()
+        }
+    }
+
     fun isAsciiMode(): Boolean {
         if (!isInitialized) return false
         return locked {

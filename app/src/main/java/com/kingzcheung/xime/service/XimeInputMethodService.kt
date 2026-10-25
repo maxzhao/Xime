@@ -242,8 +242,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var hardwareSpacePressActive = false
     private var hardwareSpaceLongPressTriggered = false
     private val hardwareSpaceLongPressRunnable = Runnable {
-        hardwareSpaceLongPressTriggered = true
-        startVoiceInput(sticky = false, enableTouchTracking = false)
+        if (hardwareSpacePressActive) {
+            hardwareSpaceLongPressTriggered = true
+            startVoiceInput(sticky = false, enableTouchTracking = false)
+        }
     }
     private var floatingWinX = 100
     private var floatingWinY = 300
@@ -1583,121 +1585,41 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val e = event ?: return super.onKeyDown(keyCode, event)
         if (forwardingHardwareKey) return super.onKeyDown(keyCode, event)
-
-        if (isVoiceToggleShortcut(keyCode, e.metaState) && SettingsPreferences.isSttEnabled(this)) {
-            if (e.repeatCount == 0) {
-                toggleStickyVoiceInput()
-            }
-            return true
-        }
-
-        if (isUnmodifiedHardwareSpace(keyCode, e.metaState) && SettingsPreferences.isSttEnabled(this)) {
-            if (e.repeatCount == 0) {
-                hardwareSpacePressActive = true
-                hardwareSpaceLongPressTriggered = false
-                mainHandler.postDelayed(hardwareSpaceLongPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
-            }
-            return true
-        }
-
-        val modifierKeyCode = keyCodeToRimeModifierKeyCode(keyCode)
-        if (modifierKeyCode != null) {
-            // ascii_composer 在修饰键释放时判断单击 Shift/Ctrl/Alt/Super；
-            // 按下与释放必须按序送入 Rime。
-            keyRouter.handleHardwareModifierKey(
-                modifierKeyCode,
-                androidMetaStateToRimeMask(e.metaState),
-                isRelease = false,
-                originalEvent = e,
-            )
-            return true
-        }
-
-        val mask = androidMetaStateToRimeMask(e.metaState)
-        val hasChordModifier = hasRimeChordModifier(mask)
-        val hasCommandModifier = hasRimeCommandModifier(mask)
-        if (!hasChordModifier && keyCode in setOf(
-                KeyEvent.KEYCODE_SEMICOLON,
-                KeyEvent.KEYCODE_APOSTROPHE,
-                KeyEvent.KEYCODE_LEFT_BRACKET,
-                KeyEvent.KEYCODE_RIGHT_BRACKET,
-            )
-        ) {
-            keyRouter.handleHardwareCandidateShortcut(keyCode, e)
-            return true
-        }
-        val rimeKeyCode = keyCodeToRimeKeyCode(keyCode)
-        val specialKey = isRimeSpecialKey(keyCode)
-        val shiftSpace = mask and RIME_SHIFT_MASK != 0 && keyCode == KeyEvent.KEYCODE_SPACE
-        val compositionEditingKey = isCompositionEditingKey(keyCode)
-        if (rimeKeyCode != null && (hasCommandModifier || specialKey || shiftSpace || compositionEditingKey)) {
-            // 未被 Rime 绑定消费的 Ctrl/Alt/Meta 组合必须交还目标应用，不能降级成普通字符；
-            // Shift+Space 则保留输入法原有的空格兜底。
-            val fallbackKey = if (hasCommandModifier || specialKey) null else keyEventToKey(e)
-            keyRouter.handleHardwareRimeKey(
-                keyCode = rimeKeyCode,
-                mask = mask,
-                fallbackKey = fallbackKey,
-                originalEvent = e,
-                forwardIfUnhandled = hasCommandModifier || specialKey || compositionEditingKey,
-            )
-            return true
-        }
-
-        val key = keyEventToKey(e)
-        if (key != null) {
-            keyRouter.handleKeyPress(key, e.isShiftPressed)
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
+        return keyRouter.handleHardwareKeyEvent(e) || super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
         val e = event ?: return super.onKeyUp(keyCode, event)
         if (forwardingHardwareKey) return super.onKeyUp(keyCode, event)
-        if (keyCode in setOf(KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0) &&
-            SettingsPreferences.isSttEnabled(this)
-        ) {
-            return true
-        }
-        if (hardwareSpacePressActive && keyCode == KeyEvent.KEYCODE_SPACE) {
-            mainHandler.removeCallbacks(hardwareSpaceLongPressRunnable)
-            hardwareSpacePressActive = false
-            if (hardwareSpaceLongPressTriggered) {
-                hardwareSpaceLongPressTriggered = false
-                endVoiceSession()
-            } else {
-                keyRouter.handleKeyPress("space", e.isShiftPressed)
-            }
-            return true
-        }
-        val modifierKeyCode = keyCodeToRimeModifierKeyCode(keyCode)
-        if (modifierKeyCode != null) {
-            keyRouter.handleHardwareModifierKey(
-                modifierKeyCode,
-                androidMetaStateToRimeMask(e.metaState),
-                isRelease = true,
-                originalEvent = e,
-            )
-            return true
-        }
-        return super.onKeyUp(keyCode, event)
+        return keyRouter.handleHardwareKeyEvent(e) || super.onKeyUp(keyCode, event)
     }
 
-    internal fun forwardHardwareKeyEvent(event: KeyEvent) {
-        forwardingHardwareKey = true
-        try {
-            currentInputConnection?.sendKeyEvent(event)
-        } finally {
-            forwardingHardwareKey = false
-        }
+    internal fun beginHardwareSpacePress() {
+        hardwareSpacePressActive = true
+        hardwareSpaceLongPressTriggered = false
+        mainHandler.postDelayed(hardwareSpaceLongPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
     }
 
-    internal fun forwardHardwareKeyPress(event: KeyEvent) {
+    /** 返回 true 表示已启动语音，短按空格由有序实体键路由处理。 */
+    internal fun finishHardwareSpacePress(): Boolean {
+        mainHandler.removeCallbacks(hardwareSpaceLongPressRunnable)
+        hardwareSpacePressActive = false
+        val triggered = hardwareSpaceLongPressTriggered
+        hardwareSpaceLongPressTriggered = false
+        if (triggered) endVoiceSession()
+        return triggered
+    }
+
+    internal fun cancelHardwareSpacePress() {
+        mainHandler.removeCallbacks(hardwareSpaceLongPressRunnable)
+        hardwareSpacePressActive = false
+        hardwareSpaceLongPressTriggered = false
+    }
+
+    internal fun forwardHardwareKeyEvent(event: KeyEvent, connection: InputConnection? = currentInputConnection) {
         forwardingHardwareKey = true
         try {
-            currentInputConnection?.sendKeyEvent(event)
-            currentInputConnection?.sendKeyEvent(KeyEvent.changeAction(event, KeyEvent.ACTION_UP))
+            connection?.sendKeyEvent(event)
         } finally {
             forwardingHardwareKey = false
         }
@@ -1738,6 +1660,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        if (!restarting) keyRouter.resetHardwareKeys()
         super.onStartInput(attribute, restarting)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         loadDarkModePreference()
@@ -2179,9 +2102,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     
     private fun clearInputState() {
-        mainHandler.removeCallbacks(hardwareSpaceLongPressRunnable)
-        hardwareSpacePressActive = false
-        hardwareSpaceLongPressTriggered = false
+        keyRouter.resetHardwareKeys()
         hardwareStatusMessageState.value = ""
         closeToolPanel()
         // 输入会话结束：关闭残留的面板页面（表情/符号等 overlay），
@@ -2278,6 +2199,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
 
     override fun onDestroy() {
+        keyRouter.resetHardwareKeys()
         mainHandler.removeCallbacks(hardwareSpaceLongPressRunnable)
         super.onDestroy()
         sharedPrefsListener?.let {

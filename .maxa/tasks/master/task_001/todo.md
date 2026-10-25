@@ -34,8 +34,8 @@
 - Rules/specs/knowledge:
   - `.maxa/AGENTS.md`
   - `.maxa/specs/wubi-pinyin-input/spec.md`
-  - `.maxa/specs/changes/complete-wubi-pinyin-input/design.md`
-  - `.maxa/specs/changes/complete-wubi-pinyin-input/tasks.md`
+  - `.maxa/specs/physical-keyboard-input/spec.md`
+  - Historical retired inputs: `.maxa/specs/changes/complete-wubi-pinyin-input/design.md`、`.maxa/specs/changes/complete-wubi-pinyin-input/tasks.md`；已于 2026-10-10 提升后删除，当前行为以正式 owner 为准，不再依赖旧文件。
 - Supporting task documents: none.
 
 ## Changed Files

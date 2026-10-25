@@ -23,6 +23,8 @@
 
 ## Required Context
 
+Historical inputs: 以下 `.maxa/specs/changes/complete-wubi-pinyin-input/` 路径在 2026-10-10 由提升操作 `master/6` 删除，仅保留旧实施与验证记录，不再是当前依赖。2026-09-19 的 device/manual `not-run` 事实不改写；当前规格状态以正式 owner 为准。
+
 - `.maxa/specs/index.md`
 - `.maxa/specs/wubi-pinyin-input/spec.md`
 - `.maxa/specs/extension-dictionaries/spec.md`

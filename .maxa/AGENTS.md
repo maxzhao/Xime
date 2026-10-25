@@ -35,7 +35,7 @@
 
 - Before shell commands, follow the current session Justfile check rules. The repository `justfile` currently exposes `build-release-arm64`; use `just --summary` to discover current recipes.
 - Android tests: `./run_tests.sh` or the closest targeted Gradle test task documented by that script.
-- Android build: `./gradlew assembleDebug`; use a narrower declared Gradle task when sufficient.
+- After every modification, run `just build-release-arm64` and provide the resulting installable ARM64 Release APK for user testing: `app/build/outputs/apk/release/Xime-2.8.0-arm64-v8a.apk` (the filename follows `versionName`). Debug APKs and compile-only checks do not replace this delivery build. If it fails, report the blocker; do not claim the APK is ready or install it automatically.
 - Lua plugin packages: `bash scripts/build-plugins.sh`.
 - Web client: run `npm run build` from `web/` after dependency installation.
 - After modifying behavior-affecting artifacts, run the closest relevant existing validation. Do not report unvalidated changes as complete.
@@ -52,7 +52,7 @@
 ## Project Knowledge Vault
 
 - External Vault ownership follows `project-admin`: only Git's verified primary checkout or an independent non-Git project may register/use Obsidian or manage Syncthing. Linked Worktrees keep local `.maxa/` files but do not perform external operations. Explicit setup must not silently retarget conflicts.
-- `.maxa/` is an independent project-local Obsidian Vault. Required initialized zones are `inbox/`, `specs/`, `wiki/`, `tasks/`, `drafts/`, `translate-cache/`, `attachments/`, and `canvases/`.
+- `.maxa/` is an independent project-local Obsidian Vault. Required initialized zones are `inbox/`, `specs/`, `weave/`, `tasks/`, `drafts/`, `translate-cache/`, `attachments/`, and `canvases/`. Content procedures belong to `rules/`; weave holds derived navigation, not executable authority.
 - Start retrieval at `.maxa/index.md`, then follow the smallest relevant category index. Capture and feedback review starts at `.maxa/inbox/index.md`.
 - Do not create `.maxa/knowledge/` or root `raw/`. Create optional categories such as `ideas/`, `reports/`, `research/`, or `rules/` only when actual project content needs them.
 - Syncthing operations are owned by `project-admin`; do not force a scan after ordinary edits. Run a manual scan only when explicitly requested by the user.
@@ -61,9 +61,9 @@
 
 - L0: `.maxa/AGENTS.md`
 - L1: `.maxa/index.md`
-- L1/L2: `.maxa/wiki/index.md`, `.maxa/specs/index.md`; capture/review: `.maxa/inbox/index.md`
+- L1/L2: `.maxa/weave/index.md`, `.maxa/rules/index.md`, `.maxa/specs/index.md`; capture/review: `.maxa/inbox/index.md`
 - L2: child indexes and selected notes under maintained categories
-- Retired: `.maxa/knowledge/` and root `raw/`
+- Retired: `.maxa/wiki/`, `.maxa/knowledge/`, and root `raw/`
 
 ## Update Rules
 

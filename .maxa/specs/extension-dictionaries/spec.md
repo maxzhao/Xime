@@ -1,13 +1,11 @@
 ---
 title: 扩展词库聚合与五笔候选优先级规格
 created: 2026-09-19
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
 authority: normative
 status: active
-taskadmin_tag: master
-taskadmin_id: 2
 sources:
   - "User-reported Wubi candidate regression and fix authorization on 2026-09-19"
   - "app/src/main/java/com/kingzcheung/xime/settings/ExtensionDictionaryManager.kt"
@@ -18,7 +16,6 @@ sources:
   - "app/src/main/jni/librime/src/rime/dict/dict_compiler.cc"
   - "app/src/main/jni/librime/src/rime/dict/vocabulary.cc"
   - "app/src/test/java/com/kingzcheung/xime/settings/ExtensionDictionaryCatalogTest.kt"
-derived_to: []
 confidence: high
 ---
 
@@ -199,14 +196,12 @@ If dictionary generation or Rime deployment fails during an enable/disable opera
 - `xime_wubi86` imports `wubi86`, `wubi86_extra`, then `xime_extension_words_wubi`.
 - `xime_wubi86` does not import the weighted `xime_extension_words` dictionary.
 - Enabling or disabling extensions rebuilds both generated active dictionaries from one enabled set and deploys before persisting the new state.
-- Targeted extension dictionary tests, the complete Android unit-test suite, and `git diff --check` pass.
+- Focused format/aggregate checks establish the generated dictionary contract; actual-device typing coverage remains limited as stated above.
 
-## Validation Plan And Evidence
+## Validation
 
-- Passed: `ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" ./gradlew :app:testDebugUnitTest --tests com.kingzcheung.xime.settings.ExtensionDictionaryCatalogTest`
-- Passed: `ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" ./run_tests.sh unit`
-- Passed before specification publication: `git diff --check`
-- Not run: real-device `wubi86_pinyin` collision and four-/five-key typing check.
+- `./gradlew :app:testDebugUnitTest --tests com.kingzcheung.xime.settings.ExtensionDictionaryCatalogTest` → weighted Pinyin/unweighted Wubi active entries and declared aggregate imports match the requirements.
+- A real-device `wubi86_pinyin` frequency collision check observes base ordering and preserves the mixed-input automatic-commit rules owned by `.maxa/specs/wubi-pinyin-input/spec.md`; it is not established by source-format tests alone.
 
 ## Assumptions And Open Questions
 
@@ -221,4 +216,3 @@ If dictionary generation or Rime deployment fails during an enable/disable opera
 - Current implementation: `app/src/main/java/com/kingzcheung/xime/settings/ExtensionDictionaryManager.kt`.
 - Regression coverage: `app/src/test/java/com/kingzcheung/xime/settings/ExtensionDictionaryCatalogTest.kt`.
 - Related mixed-input contract: `.maxa/specs/wubi-pinyin-input/spec.md`.
-- TaskAdmin task: `master/2`.
