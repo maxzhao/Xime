@@ -8,6 +8,8 @@
 
 ## Spec References
 
+Historical inputs: proposal/delta 已于 2026-10-10 在用户确认人工验收后，由提升操作 `master/6` 合并正式 owner 并删除。以下输入路径仅作为历史记录，不再是活跃依赖；恢复行为从正式 owner 与本任务 TODO 读取。原无设备时的 draft/review 决定保留为当时事实。
+
 - Proposal/change: `.maxa/specs/changes/protect-mixed-pinyin-continuation/proposal.md`
 - Delta specs: `.maxa/specs/changes/protect-mixed-pinyin-continuation/specs/wubi-pinyin-input/spec.md`
 - Stable owners: `.maxa/specs/wubi-pinyin-input/spec.md`

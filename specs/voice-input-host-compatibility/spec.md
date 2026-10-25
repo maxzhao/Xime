@@ -1,19 +1,16 @@
 ---
 title: 语音输入宿主兼容规格
 created: 2026-09-19
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
 authority: normative
 status: active
-taskadmin_tag: master
-taskadmin_id: 4
 sources:
   - app/src/main/java/com/kingzcheung/xime/service/VoiceRecognitionHandler.kt
   - app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt
   - https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/android/text/InputType.java
   - https://github.com/termux/termux-app/blob/master/terminal-view/src/main/java/com/termux/view/TerminalView.java
-derived_to: []
 confidence: high
 ---
 
@@ -195,7 +192,7 @@ Switching input targets, hiding the IME or otherwise abandoning a voice session 
 
 ## Coverage Gaps
 
-- Automated JVM mocks cannot prove behavior against Termux's real PTY-backed `InputConnection`; one device/manual Termux check remains required.
+- Automated JVM mocks cannot prove behavior against Termux's real PTY-backed `InputConnection`; actual Termux observation is required for that boundary and does not establish all other raw hosts.
 - Compatibility with other `TYPE_NULL` hosts is contract-based but not individually device-tested.
 - ASR provider accuracy and provider-specific formatting remain outside this specification.
 
@@ -210,10 +207,8 @@ Switching input targets, hiding the IME or otherwise abandoning a voice session 
 
 ## Validation Plan
 
-- Add focused unit coverage for zero composing writes, floating-state updates and one-second pause scheduling in raw mode.
-- Add focused unit coverage for one-shot raw pause/final/explicit-stop commits, exact text preservation and cumulative-result deduplication.
-- Retain an assertion that ordinary rich-editor partial/final behavior remains unchanged and does not schedule a raw pause commit.
-- Run `./gradlew :app:testDebugUnitTest`.
+- Existing `VoiceRecognitionHandlerTest` covers zero composing writes, floating state, one-second raw pause scheduling, one-shot pause/final/stop commits, exact text preservation and cumulative deduplication; ordinary rich-editor behavior remains unchanged without raw pause scheduling.
+- Run `./gradlew :app:testDebugUnitTest --tests com.kingzcheung.xime.service.VoiceRecognitionHandlerTest`.
 - Run `./gradlew :app:assembleDebug`.
 - Manually dictate `git status` into Termux without pressing Enter and verify exact insertion.
 - Manually dictate one sentence into an ordinary text field and verify existing partial preview and final punctuation behavior.
@@ -233,6 +228,3 @@ Switching input targets, hiding the IME or otherwise abandoning a voice session 
 - `.maxa/specs/ime-session-lifecycle/spec.md`: abandoned-session and cleanup boundary.
 - AOSP `InputType.TYPE_NULL`: limited/non-rich target contract.
 - Termux `TerminalView`: default `TYPE_NULL` and PTY-backed `commitText` behavior.
-- Automated validation on 2026-09-19: focused `VoiceRecognitionHandlerTest`, full `:app:testDebugUnitTest`, and `just build-release-arm64` passed.
-- Human validation on 2026-09-19: Termux floating partial preview, raw-only pause commit, explicit `Ctrl+0` commit, deduplication and unchanged ordinary-editor behavior passed on the rebuilt ARM64 APK.
-- TaskAdmin task: `master/4`.

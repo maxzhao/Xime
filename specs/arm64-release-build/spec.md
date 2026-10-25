@@ -1,19 +1,16 @@
 ---
 title: ARM64 本地发布构建与 APK 校验规格
 created: 2026-09-19
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
 authority: draft
 status: experimental
-taskadmin_tag: master
-taskadmin_id: 3
 sources:
   - git:19d41aaa96fabd9002d7ccbacaa583d328604588
   - git:8dd2b3a1078b81d4781a0e6d769b10c286336522
   - justfile
   - app/build.gradle.kts
-derived_to: []
 confidence: high
 ---
 
@@ -235,13 +232,10 @@ The recipe SHALL report success only after assembly, exact artifact discovery an
 
 ## Assumptions And Open Questions
 
-- Assumption: `xime.localInstall=true` is exclusively a local testing mechanism and its debug signature is not a production release identity.
+- `xime.localInstall=true` selects the debug/test signing identity; this build owner does not authorize production publication. The user-specified fork manual-release policy is separately owned by `.maxa/rules/manual-github-release.md`, including its testing-signature warning and five-asset gate.
 - Open question: ZIP-level ABI-content validation may be added later; it is not current behavior and is therefore not claimed.
 
 ## Source Trace
 
 - `justfile`: `default` and `build-release-arm64`, Java/SDK resolution, stale-artifact removal, exact Gradle properties, artifact discovery, `apksigner` and SHA-256 output.
 - `app/build.gradle.kts`: supported ABI set, `xime.abi`, `xime.localInstall`, NDK/split configuration, signing selection and versioned output filenames.
-- Commit evidence: `19d41aaa`, `8dd2b3a1`.
-- Validation evidence: `just build-release-arm64` passed on 2026-09-19 and produced a verified versioned ARM64 APK; artifact hash is intentionally not persisted here.
-- TaskAdmin task: `master/3`.

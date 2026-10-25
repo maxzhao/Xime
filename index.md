@@ -4,7 +4,8 @@ Purpose: route Agents to the smallest project-local knowledge area needed for th
 
 ## Entrypoints
 
-- [`wiki/index.md`](wiki/index.md): curated, reusable project knowledge and synthesis.
+- [`weave/index.md`](weave/index.md): compact, source-backed topic navigation; generated views do not override content authority.
+- [`rules/index.md`](rules/index.md): complete project procedures and rule sources; not automatically active runtime rules.
 - [`specs/index.md`](specs/index.md): behavior specifications and spec-driven change artifacts.
 - [`inbox/index.md`](inbox/index.md): unreviewed captures, feedback, and curation queue.
 - [`attachments/index.md`](attachments/index.md): durable shared files without a more specific semantic owner.

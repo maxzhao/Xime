@@ -26,7 +26,7 @@
 - Read first:
   - `.maxa/AGENTS.md`
   - `.maxa/specs/wubi-pinyin-input/spec.md`
-  - `.maxa/specs/changes/complete-wubi-pinyin-input/design.md`
+  - `.maxa/specs/physical-keyboard-input/spec.md`
   - `app/src/main/java/com/kingzcheung/xime/rime/RimeEngine.kt`
   - `app/src/main/java/com/kingzcheung/xime/service/ImeKeyRouter.kt`
   - `app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt`
@@ -40,8 +40,7 @@
 
 ## Spec References
 
-- Change/proposal: `.maxa/specs/changes/complete-wubi-pinyin-input/proposal.md`
-- Delta spec: `.maxa/specs/changes/complete-wubi-pinyin-input/specs/wubi-pinyin-input/spec.md`
+- Historical retired inputs: `.maxa/specs/changes/complete-wubi-pinyin-input/proposal.md`、`.maxa/specs/changes/complete-wubi-pinyin-input/specs/wubi-pinyin-input/spec.md`；已于 2026-10-10 提升并删除，不再是执行依赖。
 - Stable owner: `.maxa/specs/wubi-pinyin-input/spec.md`
 - Relevant requirement: `Composition Editing Key Semantics` 中 Space 提交当前第一候选，以及 `No Duplicate Commit Or Fallback`。
 - Spec impact: 无；现有规格已经完整描述目标行为，本任务修复实现偏差。

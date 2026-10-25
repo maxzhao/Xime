@@ -1,13 +1,11 @@
 ---
 title: 实体键盘输入路由、候选窗与模式提示规格
 created: 2026-09-19
-updated: 2026-09-19
+updated: 2026-10-10
 type: source
 doc_role: spec
 authority: draft
 status: experimental
-taskadmin_tag: master
-taskadmin_id: 3
 sources:
   - git:df0b83d8d0f42db6126d5ef43d8a3d68b2fd083c..d3dbe89c7cbe469ee0cac2ab853d67a3df34b155
   - app/src/main/java/com/kingzcheung/xime/service/KeyCodeMapper.kt
@@ -15,7 +13,6 @@ sources:
   - app/src/main/java/com/kingzcheung/xime/service/XimeInputMethodService.kt
   - app/src/main/java/com/kingzcheung/xime/ui/keyboard/HardwareKeyboardCandidateBar.kt
   - app/src/main/java/com/kingzcheung/xime/ui/keyboard/HardwareKeyboardStatusOverlay.kt
-derived_to: []
 confidence: high
 ---
 
@@ -90,7 +87,7 @@ The system SHALL translate Android Shift, Ctrl, Alt and Meta states into Rime mo
 
 ### Requirement: Rime-First Routing With Safe Host Fallback
 
-Supported physical keys SHALL be offered to Rime first. A handled result SHALL update the authoritative commit/composition/candidate state and consume the Android event. An unhandled result SHALL fall back exactly once: printable input through Xime's text route when safe, or the original key event through the active `InputConnection` for host-owned editing/command behavior.
+Supported physical keys SHALL be offered to Rime through ordered dispatch first. A handled result SHALL update authoritative commit/composition/candidate state and consume the Android event. Only an authoritatively unhandled result with no Xime-owned pending state requiring handling SHALL fall back exactly once: printable input through Xime's text route when safe, or the original event through the active `InputConnection` for host-owned editing/command behavior. Engine/session unavailable or lock failure SHALL consume the supported dispatch without fabricating a commit or mutating host text; it is not an unhandled result.
 
 #### Scenario: Rime handles the event
 
@@ -264,7 +261,7 @@ Mode/option status SHALL render in a dedicated top-centered overlay in compact m
 
 ## Edge Cases And Failure Behavior
 
-- A null `KeyEvent`, unsupported key, unavailable Rime result or unavailable input connection SHALL fall back without fabricating a commit.
+- A null `KeyEvent` or unsupported key MAY use normal Android IME fallback without fabricating a commit. An unavailable Rime dispatch SHALL NOT authorize host mutation; an unavailable input connection SHALL not fabricate delivery.
 - Auto-repeat SHALL not repeatedly toggle sticky voice input.
 - Shortcut status SHALL not claim a change when the relevant Rime option is unavailable or unchanged.
 - Candidate position calculations SHALL constrain cards larger than or near the edge of the available layer.
@@ -327,6 +324,3 @@ Mode/option status SHALL render in a dedicated top-centered overlay in compact m
 - `app/src/main/java/com/kingzcheung/xime/ui/keyboard/HardwareKeyboardCandidateBar.kt`: card visibility/content and coordinate conversion/constraining.
 - `app/src/main/java/com/kingzcheung/xime/ui/keyboard/HardwareKeyboardStatusOverlay.kt`: independent status rendering.
 - Tests: `app/src/test/java/com/kingzcheung/xime/service/KeyCodeMapperTest.kt`, `HardwareOptionShortcutTest.kt`, `RightShiftModeChangeTrackerTest.kt`, `app/src/test/java/com/kingzcheung/xime/rime/CandidateShortcutResolverTest.kt`, `RimeCandidateTest.kt`, and `app/src/test/java/com/kingzcheung/xime/ui/keyboard/HardwareCandidatePositionTest.kt`.
-- Commit evidence: `fdcb8032`, `d81c4cc3`, `9f367922`, `05030c14`.
-- Validation evidence: `./gradlew :app:testDebugUnitTest` and `./gradlew :app:assembleDebug` passed on 2026-09-19; physical-device/manual validation remains not run.
-- TaskAdmin task: `master/3`.
