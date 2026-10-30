@@ -1,6 +1,6 @@
 # Canvases
 
-Purpose: route to Obsidian Canvas artifacts and explain their project use.
+Purpose: route to JSON Canvas artifacts and explain their project use.
 
 ## Inventory
 

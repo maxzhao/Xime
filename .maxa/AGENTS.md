@@ -51,11 +51,11 @@
 
 ## Project Knowledge Vault
 
-- External Vault ownership follows `project-admin`: only Git's verified primary checkout or an independent non-Git project may register/use Obsidian or manage Syncthing. Linked Worktrees keep local `.maxa/` files but do not perform external operations. Explicit setup must not silently retarget conflicts.
-- `.maxa/` is an independent project-local Obsidian Vault. Required initialized zones are `inbox/`, `specs/`, `weave/`, `tasks/`, `drafts/`, `translate-cache/`, `attachments/`, and `canvases/`. Content procedures belong to `rules/`; weave holds derived navigation, not executable authority.
-- Start retrieval at `.maxa/index.md`, then follow the smallest relevant category index. Capture and feedback review starts at `.maxa/inbox/index.md`.
+- External Vault ownership follows `project-admin`: only Git's verified primary checkout or an independent non-Git project may explicitly bind/use its ZenNotes service. Linked Worktrees keep local `.maxa/` files but do not perform external operations or redirect to the primary Vault. Explicit setup must not silently retarget conflicts.
+- `.maxa/` is an independent project-local ZenNotes Vault. Required initialized zones are `inbox/`, `specs/`, `weave/`, `tasks/`, `drafts/`, `translate-cache/`, `attachments/`, and `canvases/`. Content procedures belong to `rules/`; weave holds derived navigation, not executable authority.
+- Start retrieval at `.maxa/index.md`, then follow the smallest relevant category index. Capture review starts at `.maxa/inbox/index.md`; new feedback uses anchored ZenNotes comments under `project-admin`.
 - Do not create `.maxa/knowledge/` or root `raw/`. Create optional categories such as `ideas/`, `reports/`, `research/`, or `rules/` only when actual project content needs them.
-- Syncthing operations are owned by `project-admin`; do not force a scan after ordinary edits. Run a manual scan only when explicitly requested by the user.
+- `project-admin` owns ZenNotes setup, dispatch, and exclusions. Ordinary project operations do not register Obsidian/Syncthing or force scans; legacy unregistration requires the explicit versioned upgrade workflow.
 
 ## Project Knowledge And Source Entrypoints
 

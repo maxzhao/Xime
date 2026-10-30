@@ -3,17 +3,13 @@ lastchat.md
 lastworks.md
 handoff/
 
-# Obsidian local/runtime state at root Vault
-.obsidian/*.workspace
-.obsidian/workspace*.json
-.obsidian/workspace.json
-.obsidian/graph.json
-.obsidian/cache/
-.obsidian/plugins/
-.stversions/
-.trash/
+# ZenNotes-owned runtime; persist shared settings and comments
+/.zennotes/*
+!/.zennotes/vault.json
+!/.zennotes/comments/
+/trash/
 
-# Vault-visible but not Git-persisted working content
+# Temporary working content
 drafts/
 translate-cache/
 
