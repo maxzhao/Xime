@@ -128,6 +128,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 transformed?.let { result.copy(candidates = it.candidates.toTypedArray()) } ?: result,
                 transformed?.actions ?: emptyList()
             )
+            if (hardwareEpoch != null) service.showHardwareCandidatesIfHidden()
             if (afterUpdate != null) afterUpdate()
         }
     }

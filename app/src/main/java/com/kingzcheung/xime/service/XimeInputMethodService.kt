@@ -163,6 +163,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         private const val DARK_MODE_DARK = 1
         private const val DARK_MODE_SYSTEM = 2
         private const val HARDWARE_CANDIDATE_BAR_HEIGHT = 72
+        /** 显示动画（HyperOS 约 450ms）结束后再核对是否真实上屏。 */
+        private const val HARDWARE_WINDOW_CHECK_DELAY_MS = 800L
+        private const val HARDWARE_WINDOW_RECOVERY_INTERVAL_MS = 3_000L
+        private const val HARDWARE_WINDOW_RECOVERY_GRACE_MS = 1_000L
         internal const val SAFE_TEXT_LIMIT = 262144
 
     }
@@ -173,6 +177,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             Log.d(TAG, msg)
         }
     }
+
+    /** IME 窗口真实上屏状态（API 35+ TrustedPresentation）；null 表示未知，不做恢复。 */
+    private var imeWindowPresented: Boolean? = null
+    private var imePresentationListener: java.util.function.Consumer<Boolean>? = null
+    private var hardwareWindowCheckPending = false
+    private var hardwareWindowRecoveryAt = Long.MIN_VALUE / 2
+    private val hardwareWindowCheck = Runnable { recoverHardwareCandidateWindowIfNeeded() }
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateRegistryController = SavedStateRegistryController.create(this)
@@ -2073,6 +2084,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        if (isRecoveringHardwareWindow()) return
         clearInputState()
         recentClipboardItemsState.value = emptyList()
         // 键盘隐藏时重置快捷发送表单临时态：表单开启状态下直接隐藏键盘（未走 onClose）
@@ -2099,6 +2111,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         // 每次弹出只做两次资源读取对比，取色未变时零成本。
         KeyboardThemes.refreshDynamicSchemes(this)
         clipboardSyncBridge?.pullOnce()
+        // 首次显示时窗口尚未 attach；下一帧再注册上屏状态监听。
+        if (imePresentationListener == null) mainHandler.post { registerImePresentationListener() }
     }
     
     private fun clearInputState() {
@@ -2201,6 +2215,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     override fun onDestroy() {
         keyRouter.resetHardwareKeys()
         mainHandler.removeCallbacks(hardwareSpaceLongPressRunnable)
+        mainHandler.removeCallbacks(hardwareWindowCheck)
+        unregisterImePresentationListener()
         super.onDestroy()
         sharedPrefsListener?.let {
             SettingsPreferences.getPrefsPublic(this).unregisterOnSharedPreferenceChangeListener(it)
@@ -2227,6 +2243,76 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     internal fun hideKeyboard() {
         clearInputState()
         requestHideSelf(0)
+    }
+
+    /**
+     * 宿主收起输入法（如微信进入聊天页/展开表情面板）后，实体键盘按键仍送达 IME 并继续组合，
+     * 但候选浮层随 IME 窗口一起隐藏；有组合内容时重新请求显示窗口，候选才可见。
+     * 重新显示后再核对窗口是否真实上屏，见 [recoverHardwareCandidateWindowIfNeeded]。
+     */
+    internal fun showHardwareCandidatesIfHidden() {
+        if (!uiState.value.isCompact || !hasHardwareCandidateContent()) return
+        if (!isInputViewShown) requestShowSelf(0)
+        if (imeWindowPresented != true && !hardwareWindowCheckPending) {
+            hardwareWindowCheckPending = true
+            mainHandler.postDelayed(hardwareWindowCheck, HARDWARE_WINDOW_CHECK_DELAY_MS)
+        }
+    }
+
+    private fun hasHardwareCandidateContent(): Boolean {
+        val cand = candidateState.value
+        return cand.inputText.isNotEmpty() || cand.candidates.isNotEmpty()
+    }
+
+    /**
+     * HyperOS 等系统上，IME 表面在显示动画中途重建时，Shell 可能把新 leash 留在隐藏/alpha=0，
+     * 而 IMMS 与 IME 都认为窗口已显示，之后的显示请求均被当作"已可见"忽略。
+     * 窗口已显示但未真实上屏时，隐藏后立即重新显示：表面不会被移除，Shell 在同一 leash 上反转动画。
+     */
+    private fun recoverHardwareCandidateWindowIfNeeded() {
+        hardwareWindowCheckPending = false
+        if (!uiState.value.isCompact || !hasHardwareCandidateContent()) return
+        if (!isInputViewShown || imeWindowPresented != false) return
+        val now = SystemClock.uptimeMillis()
+        if (now - hardwareWindowRecoveryAt < HARDWARE_WINDOW_RECOVERY_INTERVAL_MS) return
+        hardwareWindowRecoveryAt = now
+        FileLogger.w(TAG, "hardware candidate window shown but not presented; re-showing IME window")
+        requestHideSelf(0)
+        requestShowSelf(0)
+    }
+
+    /** 恢复显示期间的 hideWindow 不是会话结束，保留 Rime 组合。 */
+    private fun isRecoveringHardwareWindow(): Boolean =
+        SystemClock.uptimeMillis() - hardwareWindowRecoveryAt < HARDWARE_WINDOW_RECOVERY_GRACE_MS
+
+    /** API 35+：用 TrustedPresentation 判定 IME 窗口是否真实上屏（leash 可见且 alpha 足够）。 */
+    private fun registerImePresentationListener() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || imePresentationListener != null) return
+        val token = window.window?.decorView?.windowToken ?: return
+        val listener = java.util.function.Consumer<Boolean> { presented ->
+            imeWindowPresented = presented
+            Log.i(TAG, "IME window presented=$presented")
+        }
+        try {
+            getSystemService(android.view.WindowManager::class.java).registerTrustedPresentationListener(
+                token,
+                android.window.TrustedPresentationThresholds(0.5f, 0.05f, 50),
+                mainExecutor,
+                listener,
+            )
+            imePresentationListener = listener
+        } catch (e: Exception) {
+            Log.w(TAG, "registerTrustedPresentationListener failed", e)
+        }
+    }
+
+    private fun unregisterImePresentationListener() {
+        val listener = imePresentationListener ?: return
+        imePresentationListener = null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        runCatching {
+            getSystemService(android.view.WindowManager::class.java).unregisterTrustedPresentationListener(listener)
+        }
     }
     
     internal fun updateUI() {
