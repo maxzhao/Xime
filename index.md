@@ -7,9 +7,9 @@ Purpose: route Agents to the smallest project-local knowledge area needed for th
 - [`weave/index.md`](weave/index.md): compact, source-backed topic navigation; generated views do not override content authority.
 - [`rules/index.md`](rules/index.md): complete project procedures and rule sources; not automatically active runtime rules.
 - [`specs/index.md`](specs/index.md): behavior specifications and spec-driven change artifacts.
-- [`inbox/index.md`](inbox/index.md): unreviewed captures, feedback, and curation queue.
+- [`inbox/index.md`](inbox/index.md): unreviewed captures and curation queue; new feedback uses anchored ZenNotes comments.
 - [`attachments/index.md`](attachments/index.md): durable shared files without a more specific semantic owner.
-- [`canvases/index.md`](canvases/index.md): Obsidian Canvas artifacts and their routing notes.
+- [`canvases/index.md`](canvases/index.md): JSON Canvas artifacts and their routing notes.
 - [`reports/index.md`](reports/index.md): project-local migration and evidence records; not behavior specs or task execution state.
 - `tasks/`: TaskAdmin-owned task files; load `task-admin` before task operations.
 - `drafts/`: temporary, Git-ignored drafts; do not treat as durable knowledge.

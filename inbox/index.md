@@ -1,6 +1,6 @@
 # Inbox
 
-Purpose: review uncategorized captures, feedback, and candidate knowledge before promotion.
+Purpose: review uncategorized captures and candidate knowledge before promotion. New feedback uses anchored ZenNotes comments; preserve historical feedback files.
 
 ## Queue
 
