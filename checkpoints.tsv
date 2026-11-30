@@ -1,0 +1,2 @@
+seq	ts	code_sha	vault_sha	branch	reason	pipeline_ref	tag
+1	2026-11-30T01:30:41Z	964c0908a4c5146929f777ac90d33d64cf9dd2fb	23d86be6760e287fec90fbad0ec8e55afc3e5e86	heads/v2.8.0	vault_migrate	-	-
