@@ -2,9 +2,14 @@
   "primaryNotesLocation": "root",
   "projectPathPrefix": ".maxa/",
   "excludedPaths": [
+    ".git",
     "_meta.yaml",
+    "checkpoints.tsv",
     "prompts/",
     "abilities/",
+    "roles/",
+    "meeting-types/",
+    "pipeline-types/",
     "fragments/",
     "tmp/",
     "upload/",
@@ -17,5 +22,6 @@
     "history/**",
     "!history/traces/*/visualization/",
     "!history/traces/*/visualization/**"
-  ]
+  ],
+  "displayName": "smx-knowledge::xime::712df88d"
 }
